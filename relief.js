@@ -99,7 +99,8 @@ export function drawRelief(canvas, route, climbs, { turn, top, position, head })
     const grade = ((ele[to] - ele[from]) / ((to - from) * stepM)) * 100;
     const dx = Math.abs(b.x - a.x);
     const light = 0.78 + 0.22 * (dx / (Math.hypot(dx, b.depth - a.depth) || 1));
-    walls.push({ a, b, depth: a.depth + b.depth, rgb: tone(tones, grade), light });
+    // Si se vuelve por la misma carretera, la ida queda delante; sin esto se mezclarían a rayas.
+    walls.push({ a, b, depth: a.depth + b.depth - (16 * k) / points.length, rgb: tone(tones, grade), light });
   }
   walls.sort((p, q) => p.depth - q.depth);
   for (const { a, b, rgb, light } of walls) {
