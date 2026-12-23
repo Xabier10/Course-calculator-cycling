@@ -103,7 +103,7 @@ test("detecta los puertos y no parte uno por un descanso corto", () => {
 
 test("el service worker guarda todos los archivos de la app", () => {
   const sw = readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-  const assets = [...sw.matchAll(/"\.\/([\w.-]+)"/g)].map((m) => m[1]);
+  const assets = [...sw.matchAll(/"\.\/([\w./-]+)"/g)].map((m) => m[1]);
   for (const file of assets) assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), file);
-  for (const file of ["index.html", "styles.css", "app.js", "route.js", "physics.js", "manifest.json"]) assert.ok(assets.includes(file), file);
+  for (const file of ["index.html", "styles.css", "app.js", "relief.js", "route.js", "physics.js", "manifest.json"]) assert.ok(assets.includes(file), file);
 });

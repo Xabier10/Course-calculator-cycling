@@ -20,7 +20,11 @@ const ASSETS = [
   "./app.js",
   "./physics.js",
   "./route.js",
+  "./relief.js",
   "./manifest.json",
+  "./fonts/outfit.woff2",
+  "./fonts/barlow-condensed-700.woff2",
+  "./fonts/barlow-condensed-800.woff2",
   "./icon-180.png",
   "./icon-192.png",
   "./icon-512.png",
@@ -28,7 +32,7 @@ const ASSETS = [
 ];
 
 /** Archivos de código: si cambian, hay versión nueva. */
-const CODE_ASSETS = ["./index.html", "./styles.css", "./app.js", "./physics.js", "./route.js"];
+const CODE_ASSETS = ["./index.html", "./styles.css", "./app.js", "./physics.js", "./route.js", "./relief.js"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

@@ -1,29 +1,43 @@
 import { CRR_PRESETS, formatDuration, parseDecimal } from "./physics.js";
-import { buildRoute, findClimbs, parseGpx, routeFromProfile, simulateRoute } from "./route.js";
+import { buildRoute, parseGpx, routeFromProfile, simulateRoute } from "./route.js";
+import { drawRelief } from "./relief.js";
 
 const STORAGE_KEY = "calculadora-rutas";
 const MAX_FILE_BYTES = 60e6;
 const $ = (id) => document.getElementById(id);
 const num = (value, digits = 0) =>
   value.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const comma = (value) => String(value).replace(".", ",");
+/** Tiempo de un puerto: «37:58», o «1:02:10» si pasa de la hora. */
+const climbTime = (seconds) => formatDuration(seconds).replace(/^0:0?/, "");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
-/** Valores iniciales: los mismos que la calculadora de ciclismo. */
+/** `tab`: parámetro principal. `better`: la mejora de la que se dice cuánto ahorra. */
 const FIELDS = [
-  { id: "riderMassKg", label: "Tu peso", unit: "kg", value: "75", range: [40, 120, 0.5] },
-  { id: "bikeMassKg", label: "Peso de la bici", unit: "kg", value: "9", range: [5, 25, 0.1] },
-  { id: "powerW", label: "Potencia media", unit: "W", value: "200", range: [80, 450, 1] },
-  { id: "cda", label: "Aerodinámica (CdA)", unit: "m²", value: "0,32", range: [0.18, 0.6, 0.005] },
+  { id: "powerW", tab: "Potencia", label: "Potencia media", unit: "W", value: "200", range: [80, 450, 1], better: 10, tip: "10 W más" },
+  { id: "riderMassKg", tab: "Tu peso", label: "Tu peso", unit: "kg", value: "75", range: [40, 120, 0.5], better: -1, tip: "1 kg menos" },
+  { id: "cda", tab: "CdA", label: "Aerodinámica (CdA)", unit: "m²", value: "0,32", range: [0.18, 0.6, 0.005], better: -0.01, tip: "0,01 m² menos" },
+  { id: "crr", tab: "Crr", label: "Rodadura (Crr)", unit: "", value: "0,00363", range: [0.002, 0.012, 0.0001], better: -0.0005, tip: "0,0005 menos" },
   { id: "tyre", label: "Cubierta", value: "gp5000" },
-  { id: "crr", label: "Rodadura (Crr)", unit: "", value: "0,00363", range: [0.002, 0.012, 0.0001] },
-  { id: "maxKmh", label: "Máxima bajando", unit: "km/h", value: "60", range: [30, 100, 1], more: true },
-  { id: "etaPercent", label: "Pérdida transmisión", unit: "%", value: "3", range: [0, 8, 0.5], more: true },
+  { id: "bikeMassKg", label: "Peso de la bici", unit: "kg", value: "9", range: [5, 25, 0.1] },
+  { id: "maxKmh", label: "Máxima bajando", unit: "km/h", value: "60", range: [30, 100, 1] },
+  { id: "etaPercent", label: "Pérdida de transmisión", unit: "%", value: "3", range: [0, 8, 0.5] },
 ];
+const TABS = FIELDS.filter((field) => field.tab);
 const values = Object.fromEntries(FIELDS.map((field) => [field.id, field.value]));
+const camera = { turn: 0, top: 0 };
+let selected = "powerW";
 let route = null;
 let result = null;
+let rider = null;
+let position = 0;
+let openClimb = 0;
 let pending = 0;
+let painting = 0;
 let saving = 0;
+let comparing = 0;
 
+/* Datos guardados */
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -35,7 +49,7 @@ function load() {
       const xy =
         Array.isArray(r.xy) && r.xy.length === r.ele.length && r.xy.every((p) => p?.length === 2 && p.every(Number.isFinite))
           ? r.xy
-          : null;
+          : r.ele.map((_, i) => [i * r.stepM, 0]);
       route = routeFromProfile(String(r.name), r.stepM, r.ele, xy);
     }
   } catch {
@@ -53,10 +67,17 @@ function save() {
   }
 }
 
+/* Parámetros */
 function buildFields() {
+  $("tabs").innerHTML = TABS.map(
+    (f) => `<button type="button" data-tab="${f.id}">${f.tab}<strong></strong></button>`,
+  ).join("");
+  for (const button of $("tabs").children) button.addEventListener("click", () => selectTab(button.dataset.tab));
+
   for (const field of FIELDS) {
     const box = document.createElement("div");
-    box.className = field.id === "tyre" ? "field wide" : "field";
+    box.className = "field";
+    box.dataset.for = field.id;
     const control =
       field.id === "tyre"
         ? `<select id="tyre">${CRR_PRESETS.map((p) => `<option value="${p.id}">${p.label}</option>`).join("")}<option value="manual">Otra</option></select>`
@@ -66,7 +87,7 @@ function buildFields() {
       ? `<input type="range" id="${field.id}-range" min="${min}" max="${max}" step="${step}" aria-label="${field.label}" />`
       : "";
     box.innerHTML = `<label for="${field.id}">${field.label}</label><div class="control">${control}</div>${slider}`;
-    $(field.more ? "more" : "fields").append(box);
+    $(field.tab || field.id === "tyre" ? "panels" : "more").append(box);
     const input = $(field.id);
     input.value = values[field.id];
     input.addEventListener("input", () => onInput(field.id, input.value));
@@ -74,24 +95,39 @@ function buildFields() {
     if (!range) continue;
     syncRange(field.id);
     range.addEventListener("input", () => {
-      input.value = String(range.valueAsNumber).replace(".", ",");
+      input.value = comma(range.valueAsNumber);
       onInput(field.id, input.value);
+      fill(range);
     });
   }
   if (!$("tyre").value) $("tyre").value = values.tyre = "manual";
+  selectTab(selected);
+}
+
+function selectTab(id) {
+  selected = id;
+  for (const button of $("tabs").children) button.setAttribute("aria-pressed", button.dataset.tab === id);
+  for (const box of $("panels").children) box.hidden = box.dataset.for !== id && !(id === "crr" && box.dataset.for === "tyre");
+  compare();
+}
+
+function fill(range) {
+  range.style.setProperty("--fill", `${((range.value - range.min) / (range.max - range.min)) * 100}%`);
 }
 
 function syncRange(id) {
   const range = $(`${id}-range`);
   const value = parseDecimal(values[id]);
-  if (range && value != null && document.activeElement !== range) range.value = value;
+  if (!range || value == null) return;
+  if (document.activeElement !== range) range.value = value;
+  fill(range);
 }
 
 function onInput(id, value) {
   values[id] = value;
   if (id === "tyre") {
     const preset = CRR_PRESETS.find((p) => p.id === value);
-    if (preset) $("crr").value = values.crr = String(preset.crr).replace(".", ",");
+    if (preset) $("crr").value = values.crr = comma(preset.crr);
   }
   if (id === "crr") {
     const preset = CRR_PRESETS.find((p) => p.crr === parseDecimal(value));
@@ -108,192 +144,265 @@ function onInput(id, value) {
   saving = setTimeout(save, 200);
 }
 
+/* Cálculo */
 function calculate() {
-  const rider = {};
-  let missing = null;
+  rider = {};
+  let error = null;
   for (const { id, label } of FIELDS) {
     if (id === "tyre") continue;
     rider[id] = parseDecimal(values[id]);
     const bad = rider[id] == null;
     $(id).closest(".control").classList.toggle("is-invalid", bad);
-    if (bad) missing ??= `Falta un número válido en «${label}».`;
+    const tab = document.querySelector(`[data-tab="${id}"]`);
+    if (tab) {
+      tab.classList.toggle("bad", bad);
+      tab.lastElementChild.textContent = bad ? "—" : values[id].trim().replace(".", ",");
+    }
+    if (bad) error ??= `Falta un número válido en «${label}».`;
   }
   result = null;
-  let error = missing;
-  if (route && !missing) {
+  if (route && !error) {
     const r = simulateRoute(route, rider);
     if (r.ok) result = r;
     else error = r.error;
   }
   $("error").hidden = !error;
   $("error").textContent = error ?? "";
-  $("result").hidden = !result;
+  $("time").hidden = !result;
   $("climbs").hidden = !result?.climbs.length;
-  hideTip();
+  if (result) {
+    const time = formatDuration(result.timeSeconds);
+    $("time").textContent = $("mini-time").textContent = time;
+    $("mini-avg").textContent = `${num(result.vKmh, 1)} km/h`;
+    $("route-line").textContent = `${num(route.distanceM / 1000, 1)} km, ${num(route.gain)} m de subida, ${num(result.vKmh, 1)} km/h`;
+    drawClimbList();
+  }
+  showPosition();
+  paint();
+  compare();
+}
+
+/** Cuánto ahorra una pequeña mejora. Es otra simulación, así que espera a que pares de mover. */
+function compare() {
+  clearTimeout(comparing);
+  $("saves").textContent = "";
   if (!result) return;
-  $("time").textContent = formatDuration(result.timeSeconds);
-  $("avg").textContent = `${num(result.vKmh, 1)} km/h`;
-  $("wkg").textContent = `${num(result.wkg, 2)} W/kg`;
-  $("climb-list").innerHTML = result.climbs
-    .map((c, i) => {
-      const from = (c.start * route.stepM) / 1000;
-      return `<li><span class="climb-n">${i + 1}</span>
-        <span>${num(c.lengthM / 1000, 1)} km al ${num(c.grade, 1)} %</span>
-        <span class="climb-time">${formatDuration(c.timeSeconds)}</span>
-        <small>Empieza en el km ${num(from, 1)} · ${num(c.gainM)} m · ${num(c.vKmh, 1)} km/h · VAM ${num(c.vam)}</small></li>`;
-    })
-    .join("");
+  comparing = setTimeout(() => {
+    const field = FIELDS.find((f) => f.id === selected);
+    const other = simulateRoute(route, { ...rider, [selected]: rider[selected] + field.better });
+    if (!result || !other.ok) return;
+    const saved = result.timeSeconds - other.timeSeconds;
+    if (saved >= 0.5) $("saves").textContent = `Con ${field.tip} ahorras ${formatDuration(saved).replace(/^0:0?/, "")}`;
+  }, 150);
 }
 
-/* Perfil */
-const H = 170;
-const PAD = { left: 40, right: 6, top: 24, bottom: 20 };
-let scale = null;
-let planPoint = null;
-
-function niceStep(span, count) {
-  const rough = span / count;
-  const base = 10 ** Math.floor(Math.log10(rough));
-  return [1, 2, 5, 10].map((m) => m * base).find((s) => s >= rough);
+/* Relieve */
+function paint() {
+  painting ||= requestAnimationFrame(() => {
+    painting = 0;
+    if (!route) return;
+    const canvas = $("relief");
+    const header = document.querySelector(".stage header");
+    const peaks = drawRelief(canvas, route, result?.climbs ?? [], {
+      ...camera,
+      position,
+      head: header.offsetTop + header.offsetHeight,
+    });
+    placeTags(peaks, canvas.clientWidth, header.offsetTop + header.offsetHeight + 6);
+  });
 }
 
+function placeTags(peaks, width, minTop) {
+  const tags = $("tags");
+  const small = peaks.length > 3 || camera.top > 0.5;
+  // Se reutilizan los botones para no perder un toque ni el foco al redibujar.
+  while (tags.children.length > peaks.length) tags.lastChild.remove();
+  while (tags.children.length < peaks.length) {
+    const button = document.createElement("button");
+    const index = tags.children.length;
+    button.type = "button";
+    button.addEventListener("click", () => showSign(index));
+    tags.append(button);
+  }
+  const placed = [];
+  for (const [i, peak] of peaks.entries()) {
+    const c = result.climbs[i];
+    const button = tags.children[i];
+    button.className = small ? "dot" : "";
+    button.setAttribute("aria-label", `Puerto ${i + 1}: ${climbTime(c.timeSeconds)}, ver cartel`);
+    button.innerHTML = small
+      ? `<strong>${i + 1}</strong>`
+      : `<strong>${climbTime(c.timeSeconds)}</strong>${num(c.lengthM / 1000, 1)} km al ${num(c.grade, 1)} %`;
+    const w = button.offsetWidth;
+    const h = button.offsetHeight;
+    const x = Math.max(8, Math.min(width - w - 8, peak.x - w / 2));
+    let y = Math.max(minTop, peak.y - h - 14);
+    // Si pisa otra etiqueta, baja hasta encontrar hueco.
+    for (let tries = 0; tries < 12; tries++) {
+      const hit = placed.find((p) => x < p.x + p.w + 4 && p.x < x + w + 4 && y < p.y + p.h + 4 && p.y < y + h + 4);
+      if (!hit) break;
+      y = hit.y + hit.h + 5;
+    }
+    placed.push({ x, y, w, h });
+    button.style.transform = `translate(${x}px, ${y}px)`;
+  }
+}
+
+function setTop(on) {
+  $("view").textContent = on ? "3D" : "2D";
+  $("view").setAttribute("aria-label", on ? "Ver en relieve" : "Ver desde arriba");
+  const from = { ...camera };
+  // Desde arriba, el norte queda arriba; en relieve se vuelve al giro que había.
+  const turn = on ? 0 : (setTop.turn ?? DEFAULT_TURN);
+  if (on) setTop.turn = camera.turn;
+  const start = performance.now();
+  const frame = (now) => {
+    const t = calm.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 450));
+    const k = t * t * (3 - 2 * t);
+    camera.top = from.top + ((on ? 1 : 0) - from.top) * k;
+    camera.turn = from.turn + (turn - from.turn) * k;
+    paint();
+    if (t < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+const DEFAULT_TURN = 0.4;
+camera.turn = DEFAULT_TURN;
+
+/* Recorrido */
+const THUMB = 14;
 function drawProfile() {
-  if (!route) return;
   const svg = $("profile");
   const width = svg.clientWidth;
-  if (!width) return;
-  const { ele, stepM } = route;
-  const km = route.distanceM / 1000;
+  if (!route || !width) return;
+  const { ele } = route;
   const low = ele.reduce((a, b) => Math.min(a, b));
-  const high = Math.max(ele.reduce((a, b) => Math.max(a, b)), low + 50);
-  const yStep = niceStep(high - low, 3);
-  const y0 = Math.floor(low / yStep) * yStep;
-  const x = (i) => PAD.left + (i / (ele.length - 1)) * (width - PAD.left - PAD.right);
-  const y = (e) => H - PAD.bottom - ((e - y0) / (high - y0)) * (H - PAD.top - PAD.bottom);
-  scale = { x, width };
+  const span = Math.max(50, ele.reduce((a, b) => Math.max(a, b)) - low);
+  const x = (i) => THUMB + (i / (ele.length - 1)) * (width - 2 * THUMB);
+  const y = (e) => 42 - ((e - low) / span) * 40;
+  const every = Math.max(1, Math.floor(ele.length / width));
   const area = (from, to, cls) => {
-    const every = Math.max(1, Math.floor(ele.length / width));
-    let d = `M${x(from).toFixed(1)},${H - PAD.bottom}`;
+    let d = `M${x(from).toFixed(1)},48`;
     for (let i = from; i < to; i += every) d += `L${x(i).toFixed(1)},${y(ele[i]).toFixed(1)}`;
-    return `<path class="${cls}" d="${d}L${x(to).toFixed(1)},${y(ele[to]).toFixed(1)}V${H - PAD.bottom}Z"/>`;
+    return `<path class="${cls}" d="${d}L${x(to).toFixed(1)},${y(ele[to]).toFixed(1)}V48Z"/>`;
   };
-  let grid = "";
-  for (let e = y0; e <= high; e += yStep) {
-    grid += `<line class="grid-line" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(e)}" y2="${y(e)}"/><text x="${PAD.left - 6}" y="${y(e) + 4}" text-anchor="end">${num(e)}</text>`;
-  }
-  const xStep = niceStep(km, 5);
-  for (let k = 0; k <= km; k += xStep) {
-    const px = x((k * 1000) / stepM);
-    if (k > 0 && px > width - 22) break;
-    grid += `<text x="${px}" y="${H - 4}" text-anchor="${k ? "middle" : "start"}">${num(k, xStep < 1 ? 1 : 0)}${k ? "" : " km"}</text>`;
-  }
-  let marks = "";
-  let lastLabel = -Infinity;
-  for (const [i, c] of findClimbs(route).entries()) {
-    marks += area(c.start, c.end, "area-climb");
-    const px = x(c.end);
-    if (px - lastLabel < 16) continue;
-    marks += `<text class="number" x="${px}" y="${y(ele[c.end]) - 6}">${i + 1}</text>`;
-    lastLabel = px;
-  }
-  svg.innerHTML = `${grid}${area(0, ele.length - 1, "area")}${marks}<line class="cross" y1="${PAD.top - 6}" y2="${H - PAD.bottom}" visibility="hidden"/>`;
+  svg.innerHTML = `${area(0, ele.length - 1, "area")}${(result?.climbs ?? []).map((c) => area(c.start, c.end, "climb")).join("")}<line y1="0" y2="48"/>`;
+  showPosition();
 }
 
-/** Trazado visto desde arriba, con el norte arriba y la misma escala en los dos ejes. */
-function drawPlan() {
-  const svg = $("plan");
-  const shown = Boolean(route?.xy);
-  svg.toggleAttribute("hidden", !shown);
-  $("legend").hidden = !shown;
-  planPoint = null;
-  if (!shown) return;
-  const { xy } = route;
+function showPosition() {
+  if (!route) return;
+  const last = route.ele.length - 1;
+  position = Math.min(position, last);
+  const line = document.querySelector("#profile line");
+  if (line) {
+    const px = THUMB + (position / last) * ($("profile").clientWidth - 2 * THUMB);
+    line.setAttribute("x1", px);
+    line.setAttribute("x2", px);
+  }
+  fill($("pos"));
+  const km = `km ${num((position * route.stepM) / 1000, 1)}`;
+  $("here").textContent = result
+    ? `${km}, ${num(result.speed[position])} km/h, ${formatDuration(result.time[position])}`
+    : km;
+  $("pos").setAttribute("aria-valuetext", $("here").textContent);
+}
+
+/* Puertos */
+function drawClimbList() {
+  const list = $("climb-list");
+  const { climbs } = result;
+  while (list.children.length > climbs.length) list.lastChild.remove();
+  while (list.children.length < climbs.length) {
+    const index = list.children.length;
+    const li = document.createElement("li");
+    li.innerHTML = `<button type="button"><i>${index + 1}</i><span></span><strong></strong></button>`;
+    li.firstChild.addEventListener("click", () => showSign(index));
+    list.append(li);
+  }
+  for (const [i, c] of climbs.entries()) {
+    const [, text, time] = list.children[i].firstChild.children;
+    text.innerHTML = `${num(c.lengthM / 1000, 1)} km al ${num(c.grade, 1)} %<small>Desde el km ${num((c.start * route.stepM) / 1000, 1)}, ${num(c.gainM)} m de subida</small>`;
+    time.textContent = climbTime(c.timeSeconds);
+  }
+}
+
+function showSign(index) {
+  if (!result?.climbs[index]) return;
+  openClimb = index;
+  const c = result.climbs[index];
+  $("sign-title").textContent = `Puerto ${index + 1}`;
+  $("sign-line").textContent = `${num(c.lengthM / 1000, 1)} km al ${num(c.grade, 1)} %, desde el km ${num((c.start * route.stepM) / 1000, 1)}`;
+  $("sign-time").textContent = climbTime(c.timeSeconds);
+  $("sign-time").classList.toggle("long", c.timeSeconds >= 3600);
+  $("sign-facts").innerHTML = [
+    ["Desnivel", num(c.gainM), "m"],
+    ["Velocidad", num(c.vKmh, 1), "km/h"],
+    ["VAM", num(c.vam), "m/h"],
+    ["Potencia", num(result.wkg, 2), "W/kg"],
+  ]
+    .map(([name, value, unit]) => `<div><dt>${name}</dt><dd>${value} <small>${unit}</small></dd></div>`)
+    .join("");
+  $("sign-prev").disabled = index === 0;
+  $("sign-next").disabled = index === result.climbs.length - 1;
+  if (!$("sign").open) $("sign").showModal();
+  drawSign();
+}
+
+/** Una columna por kilómetro (o medio, o dos, según lo largo que sea), con su pendiente. */
+function drawSign() {
+  const svg = $("sign-chart");
+  const c = result?.climbs[openClimb];
   const width = svg.clientWidth;
   const height = svg.clientHeight;
-  if (!width) return;
-  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [px, py] of xy) {
-    minX = Math.min(minX, px);
-    maxX = Math.max(maxX, px);
-    minY = Math.min(minY, py);
-    maxY = Math.max(maxY, py);
-  }
-  const margin = 18;
-  const k = Math.min((width - 2 * margin) / Math.max(1, maxX - minX), (height - 2 * margin) / Math.max(1, maxY - minY));
-  planPoint = (i) => [
-    width / 2 + (xy[i][0] - (minX + maxX) / 2) * k,
-    height / 2 - (xy[i][1] - (minY + maxY) / 2) * k,
-  ];
-  const line = (from, to, cls) => {
-    const points = [];
-    const every = Math.max(1, Math.floor(xy.length / 3000));
-    for (let i = from; i < to; i += every) points.push(planPoint(i));
-    points.push(planPoint(to));
-    return `<polyline class="${cls}" points="${points.map((p) => p.map((n) => n.toFixed(1)).join()).join(" ")}"/>`;
-  };
-  const dot = (i, cls, r) => {
-    const [cx, cy] = planPoint(i);
-    return `<circle class="${cls}" cx="${cx}" cy="${cy}" r="${r}"/>`;
-  };
-  const last = xy.length - 1;
-  const climbs = findClimbs(route);
-  svg.innerHTML =
-    line(0, last, "track") +
-    climbs.map((c) => line(c.start, c.end, "climb")).join("") +
-    dot(last, "finish", 8) +
-    dot(0, "start", 6) +
-    climbs
-      .map((c, i) => {
-        const [tx, ty] = planPoint(c.end);
-        return `<text x="${tx + (tx > width - 26 ? -16 : 8)}" y="${ty + 4}">${i + 1}</text>`;
-      })
-      .join("") +
-    `<circle class="here" r="7" visibility="hidden"/>`;
-}
-
-function showTip(event) {
-  if (!result || !scale) return;
+  if (!c || !width) return;
   const { ele, stepM } = route;
-  const rel = event.clientX - $("profile").getBoundingClientRect().left;
-  const t = (rel - PAD.left) / (scale.width - PAD.left - PAD.right);
-  const i = Math.round(Math.min(1, Math.max(0, t)) * (ele.length - 1));
-  const j = Math.min(i, ele.length - 2);
-  const grade = ((ele[j + 1] - ele[j]) / stepM) * 100;
-  const px = scale.x(i);
-  const cross = document.querySelector(".cross");
-  cross.setAttribute("x1", px);
-  cross.setAttribute("x2", px);
-  cross.setAttribute("visibility", "visible");
-  const here = document.querySelector("#plan .here");
-  if (here && planPoint) {
-    const [cx, cy] = planPoint(i);
-    here.setAttribute("cx", cx);
-    here.setAttribute("cy", cy);
-    here.setAttribute("visibility", "visible");
+  const km = c.lengthM / 1000;
+  const size = km < 4 ? 0.5 : km <= 14 ? 1 : Math.ceil(km / 14);
+  const at = (metres) => {
+    const x = Math.min(c.end, c.start + metres / stepM);
+    const i = Math.min(c.end - 1, Math.floor(x));
+    return ele[i] + (ele[i + 1] - ele[i]) * (x - i);
+  };
+  const low = ele[c.start];
+  const high = ele.slice(c.start, c.end + 1).reduce((a, b) => Math.max(a, b));
+  const base = height - 28;
+  const x = (metres) => 20 + (metres / c.lengthM) * (width - 40);
+  const y = (e) => base - 44 - (Math.max(0, e - low) / (high - low)) * (base - 60);
+  const tone = (g) => (g < 0.5 ? "#6b7076" : g < 4 ? "#1f6fc0" : g < 7 ? "#d81e34" : "#000000");
+  let out = "";
+  let to = 0;
+  for (let from = 0; to < c.lengthM; from = to) {
+    to = from + size * 1000;
+    // Un resto de menos de un cuarto de columna se suma a la última.
+    if (c.lengthM - to < size * 250) to = c.lengthM;
+    const g = ((at(to) - at(from)) / (to - from)) * 100;
+    const [x0, x1] = [x(from), x(to) - (to < c.lengthM ? 2 : 0)];
+    const mid = (x0 + x1) / 2;
+    out += `<polygon points="${x0},${base} ${x0},${y(at(from))} ${x1},${y(at(to))} ${x1},${base}" fill="${tone(g)}"/>`;
+    if (x1 - x0 < 20) continue;
+    out += `<text x="${mid}" y="${base - 12}" text-anchor="middle" font-size="${x1 - x0 < 30 ? 16 : 21}" fill="#fff">${num(g, x1 - x0 < 24 ? 0 : 1)}</text>`;
+    out += `<text x="${mid}" y="${base + 20}" text-anchor="middle" font-size="17">${num(to / 1000, Number.isInteger(size) && to < c.lengthM ? 0 : 1)}</text>`;
   }
-  const tip = $("tip");
-  tip.innerHTML = `<strong>${formatDuration(result.time[i])}</strong> · km ${num((i * stepM) / 1000, 1)}<br>${num(ele[i])} m · ${num(grade, 1)} % · ${num(result.speed[i])} km/h`;
-  tip.hidden = false;
-  const left = px > scale.width / 2 ? px - tip.offsetWidth - 8 : px + 8;
-  tip.style.left = `${Math.max(0, left)}px`;
+  svg.setAttribute("aria-label", `Pendiente cada ${num(size, size < 1 ? 1 : 0)} km`);
+  svg.innerHTML = out;
 }
 
-function hideTip() {
-  $("tip").hidden = true;
-  for (const mark of document.querySelectorAll(".cross, .here")) mark.setAttribute("visibility", "hidden");
-}
-
+/* Ruta */
 function showRoute() {
-  document.body.classList.toggle("has-route", Boolean(route));
-  $("empty").hidden = Boolean(route);
-  $("route").hidden = !route;
-  $("open").textContent = route ? "Abrir otra ruta" : "Abrir archivo GPX";
-  if (route) {
+  const has = Boolean(route);
+  document.body.classList.toggle("has-route", has);
+  // toggleAttribute y no .hidden, que en los SVG no hace nada.
+  for (const id of ["relief", "ride", "form", "view"]) $(id).toggleAttribute("hidden", !has);
+  for (const id of ["empty", "hills"]) $(id).toggleAttribute("hidden", has);
+  $("open").textContent = has ? "Abrir otra ruta" : "Abrir archivo GPX";
+  if (has) {
     $("route-name").textContent = route.name;
-    $("route-line").textContent = `${num(route.distanceM / 1000, 1)} km · ${num(route.gain)} m de subida`;
+    $("route-line").textContent = `${num(route.distanceM / 1000, 1)} km, ${num(route.gain)} m de subida`;
+    $("pos").max = route.ele.length - 1;
+    $("pos").value = position = 0;
   }
   calculate();
-  drawPlan();
   drawProfile();
 }
 
@@ -311,11 +420,11 @@ async function openFile(file) {
   }
   $("file-error").hidden = next.ok;
   $("file-error").textContent = next.error ?? "";
+  window.scrollTo({ top: 0 });
   if (!next.ok) return;
   route = next;
   save();
   showRoute();
-  window.scrollTo({ top: 0 });
 }
 
 load();
@@ -331,18 +440,52 @@ $("file").addEventListener("change", (event) => {
   openFile(event.target.files[0]);
   event.target.value = "";
 });
-$("profile").addEventListener("pointermove", showTip);
-$("profile").addEventListener("pointerdown", showTip);
-$("profile").addEventListener("pointerleave", (event) => event.pointerType === "mouse" && hideTip());
-// En iOS la barra de direcciones cambia solo la altura al desplazar: ahí no hay que redibujar.
-let lastWidth = window.innerWidth;
-window.addEventListener("resize", () => {
-  if (window.innerWidth === lastWidth) return;
-  lastWidth = window.innerWidth;
-  hideTip();
-  drawPlan();
-  drawProfile();
+$("pos").addEventListener("input", () => {
+  position = $("pos").valueAsNumber;
+  showPosition();
+  paint();
 });
+$("view").addEventListener("click", () => setTop($("view").textContent === "2D"));
+$("sign-close").addEventListener("click", () => $("sign").close());
+$("sign-prev").addEventListener("click", () => showSign(openClimb - 1));
+$("sign-next").addEventListener("click", () => showSign(openClimb + 1));
+
+const relief = $("relief");
+let dragX = null;
+relief.addEventListener("pointerdown", (event) => {
+  dragX = event.clientX;
+  relief.setPointerCapture(event.pointerId);
+});
+relief.addEventListener("pointermove", (event) => {
+  if (dragX == null) return;
+  camera.turn += (event.clientX - dragX) * 0.01;
+  dragX = event.clientX;
+  paint();
+});
+for (const type of ["pointerup", "pointercancel"]) relief.addEventListener(type, () => (dragX = null));
+relief.addEventListener("keydown", (event) => {
+  const step = { ArrowLeft: -0.15, ArrowRight: 0.15 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  camera.turn += step;
+  paint();
+});
+
+// El tamaño del lienzo solo cambia con el ancho o la orientación, no con la barra de Safari.
+const sizes = new ResizeObserver(() => {
+  drawProfile();
+  paint();
+  if ($("sign").open) drawSign();
+});
+sizes.observe($("stage"));
+sizes.observe($("profile"));
+sizes.observe($("sign-chart"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
+
+// Al desplazar la página, el tiempo se queda arriba en una barra.
+new IntersectionObserver(([entry]) => {
+  $("mini").hidden = entry.isIntersecting || !result;
+}).observe($("time"));
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});

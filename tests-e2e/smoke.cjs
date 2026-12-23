@@ -7,7 +7,7 @@ const { chromium, devices } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "..");
 const SHOTS = process.env.SHOTS;
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2" };
 
 /** Ruta inventada de 60 km con dos puertos y ondulaciones. */
 function sampleGpx() {
@@ -38,6 +38,7 @@ const server = http.createServer((req, res) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const shot = (name) => SHOTS && page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
+  const shotView = (name) => SHOTS && page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
   const step = async (name, fn) => {
     await fn();
     console.log(`ok - ${name}`);
@@ -52,7 +53,7 @@ const server = http.createServer((req, res) => {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await step("sin ruta explica cómo sacarla de Strava", async () => {
       assert.ok(await page.isVisible("#empty"));
-      assert.ok(!(await page.isVisible("#result")));
+      assert.ok(!(await page.isVisible("#time")));
       await shot("vacia");
     });
     await step("un archivo que no es GPX da un aviso", async () => {
@@ -61,13 +62,14 @@ const server = http.createServer((req, res) => {
     });
     await step("abre un GPX y da tiempo, perfil y puertos", async () => {
       await open("ruta.gpx", sampleGpx());
-      await page.waitForSelector("#result:visible");
+      await page.waitForSelector("#time:visible");
       assert.ok(!(await page.isVisible("#file-error")));
       assert.equal(await page.textContent("#route-name"), "Ruta de prueba <b>");
       assert.match(await page.textContent("#route-line"), /^60,0 km/);
+      assert.equal(await page.locator("#tags button").count(), 2);
+      assert.ok(!(await page.isVisible("#hills")) && !(await page.isVisible("#empty")));
       assert.equal(await page.locator("#climb-list li").count(), 2);
-      assert.equal(await page.locator(".area-climb").count(), 2);
-      assert.equal(await page.locator("#plan .climb").count(), 2);
+      assert.equal(await page.locator("#profile .climb").count(), 2);
       await shot("ruta");
     });
     await step("más potencia baja el tiempo; la cubierta cambia el Crr", async () => {
@@ -75,35 +77,70 @@ const server = http.createServer((req, res) => {
       await page.fill("#powerW", "250");
       const faster = await seconds();
       assert.ok(faster < before);
+      await page.click('[data-tab="crr"]');
       await page.selectOption("#tyre", "ordu-dk");
       assert.equal(await page.inputValue("#crr"), "0,00561");
       assert.ok((await seconds()) > faster);
       await page.fill("#crr", "0,004");
       assert.equal(await page.inputValue("#tyre"), "manual");
     });
-    await step("el deslizador y la casilla van juntos y el tiempo queda a la vista", async () => {
+    await step("el deslizador y la casilla van juntos; dice cuánto ahorras", async () => {
       const before = await seconds();
+      await page.click('[data-tab="riderMassKg"]');
       await page.locator("#riderMassKg-range").fill("65");
       assert.equal(await page.inputValue("#riderMassKg"), "65");
       assert.ok((await seconds()) < before);
+      await page.waitForFunction(() => /^Con 1 kg menos ahorras \d/.test(document.querySelector("#saves").textContent));
       await page.fill("#riderMassKg", "80");
-      await page.locator("#crr").scrollIntoViewIfNeeded();
-      await page.locator("#climbs").scrollIntoViewIfNeeded();
-      const box = await page.locator("#result").boundingBox();
-      assert.ok(box.y >= 0 && box.y < 60, `tiempo en y=${box.y}`);
+    });
+    await step("al bajar, el tiempo sigue a la vista", async () => {
+      await page.locator(".foot").scrollIntoViewIfNeeded();
+      await page.waitForSelector("#mini:visible");
+      assert.equal(await page.textContent("#mini-time"), await page.textContent("#time"));
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.waitForSelector("#mini", { state: "hidden" });
     });
     await step("un dato vacío avisa y oculta el tiempo", async () => {
+      await page.click('[data-tab="cda"]');
       await page.fill("#cda", "");
       await page.waitForSelector("#error:visible");
-      assert.ok(!(await page.isVisible("#result")));
+      assert.ok(!(await page.isVisible("#time")));
       await page.fill("#cda", "0,30");
-      await page.waitForSelector("#result:visible");
+      await page.waitForSelector("#time:visible");
     });
-    await step("tocar el perfil muestra ese punto", async () => {
-      await page.locator("#profile").tap({ position: { x: 200, y: 80 } });
-      assert.match(await page.textContent("#tip"), /km\/h/);
-      assert.equal(await page.getAttribute("#plan .here", "visibility"), "visible");
-      await page.waitForTimeout(500); assert.ok(await page.isVisible("#tip")); if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "detalle.png") });
+    await step("recorrer la ruta, girarla y verla desde arriba", async () => {
+      await page.locator("#pos").fill("900");
+      assert.match(await page.textContent("#here"), /^km 18,0, \d+ km\/h, \d:\d\d:\d\d$/);
+      const tag = () => page.locator("#tags button").first().boundingBox();
+      const before = await tag();
+      const box = await page.locator("#relief").boundingBox();
+      await page.mouse.move(100, box.y + box.height - 80);
+      await page.mouse.down();
+      await page.mouse.move(220, box.y + box.height - 80, { steps: 4 });
+      await page.mouse.up();
+      await seconds();
+      const after = await tag();
+      assert.ok(Math.hypot(after.x - before.x, after.y - before.y) > 10);
+      await shotView("relieve");
+      await page.click("#view");
+      await page.waitForTimeout(600);
+      await shotView("arriba");
+      await page.click("#view");
+      await page.waitForTimeout(600);
+    });
+    await step("tocar un puerto abre su cartel y se pasa al siguiente", async () => {
+      await page.locator("#tags button").first().tap();
+      await page.waitForSelector("#sign[open]");
+      assert.equal(await page.textContent("#sign-title"), "Puerto 1");
+      assert.equal(await page.locator("#sign-chart polygon").count(), 8);
+      assert.ok(await page.isDisabled("#sign-prev"));
+      await shotView("cartel");
+      await page.click("#sign-next");
+      assert.equal(await page.textContent("#sign-title"), "Puerto 2");
+      const wide = await page.evaluate(() => [...document.querySelectorAll("#sign *")].some((n) => n.getBoundingClientRect().right > innerWidth + 1));
+      assert.ok(!wide, "el cartel se sale por la derecha");
+      await page.click("#sign-close");
+      assert.ok(!(await page.isVisible("#sign")));
     });
     await step("sin cobertura sigue ahí, con la ruta y los datos", async () => {
       const before = await seconds();
@@ -119,7 +156,17 @@ const server = http.createServer((req, res) => {
       await page.setViewportSize({ width: 320, height: 640 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.emulateMedia({ colorScheme: "dark" });
+      await seconds();
       await shot("oscuro");
+    });
+    await step("en pantalla ancha, relieve y parámetros van lado a lado", async () => {
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.setViewportSize({ width: 1200, height: 800 });
+      await page.waitForTimeout(200);
+      const stage = await page.locator("#stage").boundingBox();
+      const form = await page.locator("#form").boundingBox();
+      assert.ok(form.x >= stage.x + stage.width);
+      await shotView("ancha");
     });
     assert.deepEqual(errors, []);
   } finally {

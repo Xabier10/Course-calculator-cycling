@@ -17,7 +17,7 @@ const SMOOTH_HALF = 3; // ±60 m, en dos pasadas
 const MAX_KM = 1000;
 const GAIN_THRESHOLD_M = 3;
 const MAX_GRADE = 30;
-const DT = 0.25;
+const DT = 0.5;
 
 const fail = (error) => ({ ok: false, error });
 

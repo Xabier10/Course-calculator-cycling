@@ -7,7 +7,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Rutas" />
-    <meta name="theme-color" content="#0c3f38" />
+    <meta name="theme-color" content="#1f6fd0" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="description" content="Cuánto tardarías en completar una ruta en bici, a partir de su GPX y tu potencia." />
     <title>Calculadora de rutas</title>
@@ -17,75 +17,88 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <img class="logo" src="icon-192.png" alt="" width="44" height="44" />
-        <div>
-          <p class="eyebrow">Ciclismo</p>
-          <h1>Calculadora de rutas</h1>
-        </div>
-      </div>
-    </header>
-
     <div class="banner" id="update-banner" role="status" hidden>
       <span>Hay una versión nueva de la app.</span>
       <button type="button" id="update-reload">Recargar</button>
     </div>
+    <div class="mini" id="mini" aria-hidden="true" hidden><strong id="mini-time"></strong><span id="mini-avg"></span></div>
 
     <main>
-      <section class="card" id="empty">
-        <h2>Abre una ruta de Strava</h2>
-        <ol>
-          <li>Entra en <strong>strava.com</strong> desde el navegador y abre la ruta.</li>
-          <li>Pulsa <strong>Exportar GPX</strong> y guarda el archivo.</li>
-          <li>Ábrelo aquí.</li>
-        </ol>
+      <section class="stage" id="stage">
+        <header>
+          <h1 id="route-name">Calculadora de rutas</h1>
+          <p id="route-line">Cuánto tardarías en completar una ruta en bici.</p>
+          <p class="time" id="time" aria-live="polite" hidden></p>
+        </header>
+        <canvas id="relief" tabindex="0" role="img" aria-label="Ruta en relieve. Gírala arrastrando o con las flechas izquierda y derecha." hidden></canvas>
+        <div id="tags"></div>
+        <svg class="hills" id="hills" viewBox="0 0 390 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+          <path d="M0 150C60 120 90 60 140 66S230 150 280 110 350 70 390 90V240H0Z" fill="#8cc1f0" />
+          <path d="M0 200C70 190 120 110 180 104S270 190 390 150V240H0Z" fill="#468cd6" />
+          <path d="M60 178C100 150 130 108 180 104L186 240H60Z" fill="#e23d2e" />
+        </svg>
+        <button type="button" class="view" id="view" aria-label="Ver desde arriba" hidden>2D</button>
       </section>
 
-      <section class="card" id="route" hidden>
-        <h2 id="route-name"></h2>
-        <p class="muted" id="route-line"></p>
-        <ul class="legend" id="legend"><li><i class="key"></i>Puerto</li><li><i class="key start"></i>Salida</li><li><i class="key finish"></i>Llegada</li></ul>
-        <svg id="plan" role="img" aria-label="Trazado de la ruta visto desde arriba, con el norte arriba"></svg>
-        <div class="chart" id="chart">
-          <svg id="profile" role="img" aria-label="Perfil de altitud"></svg>
-          <div class="tip" id="tip" hidden></div>
-        </div>
-      </section>
+      <div class="sheet">
+        <p class="error" id="file-error" role="alert" hidden></p>
+        <section id="empty">
+          <h2>Abre una ruta de Strava</h2>
+          <ol>
+            <li>Entra en <strong>strava.com</strong> desde el navegador y abre la ruta.</li>
+            <li>Pulsa <strong>Exportar GPX</strong> y guarda el archivo.</li>
+            <li>Ábrelo aquí.</li>
+          </ol>
+        </section>
 
-      <!-- Sin «accept»: iOS deja en gris los .gpx si se filtra por extensión. -->
-      <input type="file" id="file" class="visually-hidden" tabindex="-1" aria-label="Archivo GPX" />
-      <button type="button" class="primary" id="open">Abrir archivo GPX</button>
-      <p class="error" id="file-error" role="alert" hidden></p>
+        <section class="ride" id="ride" hidden>
+          <label for="pos"><span>Recorrer la ruta</span><strong id="here"></strong></label>
+          <svg id="profile" aria-hidden="true"></svg>
+          <input type="range" id="pos" min="0" step="1" value="0" />
+        </section>
 
-      <p class="error" id="error" role="alert" hidden></p>
+        <form id="form" novalidate hidden>
+          <h2 class="visually-hidden">Parámetros</h2>
+          <div class="tabs" id="tabs"></div>
+          <div id="panels"></div>
+          <p class="saves" id="saves"></p>
+          <p class="error" id="error" role="alert" hidden></p>
+          <details>
+            <summary>Más ajustes</summary>
+            <div id="more"></div>
+          </details>
+        </form>
 
-      <section class="card result" id="result" aria-live="polite" hidden>
-        <div>
-          <p class="hero-label">Tiempo estimado</p>
-          <p class="hero-value" id="time"></p>
-        </div>
-        <p class="side"><strong id="avg"></strong><br /><span id="wkg"></span></p>
-      </section>
+        <section id="climbs" hidden>
+          <h2>Puertos</h2>
+          <ol class="climbs" id="climb-list"></ol>
+        </section>
 
-      <form class="card" id="form" novalidate>
-        <h2>Ajusta los parámetros</h2>
-        <div class="fields" id="fields"></div>
-        <details>
-          <summary>Más ajustes</summary>
-          <div class="fields" id="more"></div>
-        </details>
-      </form>
-
-      <section class="card" id="climbs" hidden>
-        <h2>Puertos</h2>
-        <ol class="climbs" id="climb-list"></ol>
-      </section>
-
-      <p class="muted foot">
-        Potencia constante, sin viento, sin paradas y sin ir a rueda. La ruta y tus datos no salen de este dispositivo.
-      </p>
+        <!-- Sin «accept»: iOS deja en gris los .gpx si se filtra por extensión. -->
+        <input type="file" id="file" class="visually-hidden" tabindex="-1" aria-label="Archivo GPX" />
+        <button type="button" class="primary" id="open">Abrir archivo GPX</button>
+        <p class="foot">
+          Potencia constante, sin viento, sin paradas y sin ir a rueda. La ruta y tus datos no salen de este dispositivo.
+        </p>
+      </div>
     </main>
+
+    <dialog class="sign" id="sign" aria-labelledby="sign-title">
+      <div class="sign-top">
+        <div class="sign-bar">
+          <h2 id="sign-title"></h2>
+          <button type="button" id="sign-close">Cerrar</button>
+        </div>
+        <p class="sign-line" id="sign-line"></p>
+        <p class="sign-time" id="sign-time"></p>
+      </div>
+      <svg id="sign-chart" role="img"></svg>
+      <dl id="sign-facts"></dl>
+      <div class="sign-nav">
+        <button type="button" id="sign-prev">Anterior</button>
+        <button type="button" id="sign-next">Siguiente</button>
+      </div>
+    </dialog>
     <script type="module" src="app.js"></script>
   </body>
 </html>
