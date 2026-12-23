@@ -100,10 +100,10 @@ const server = http.createServer((req, res) => {
       await page.waitForSelector("#result:visible");
     });
     await step("tocar el perfil muestra ese punto", async () => {
-      await page.locator("#profile").click({ position: { x: 200, y: 80 } });
+      await page.locator("#profile").tap({ position: { x: 200, y: 80 } });
       assert.match(await page.textContent("#tip"), /km\/h/);
       assert.equal(await page.getAttribute("#plan .here", "visibility"), "visible");
-      await shot("detalle");
+      await page.waitForTimeout(500); assert.ok(await page.isVisible("#tip")); if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "detalle.png") });
     });
     await step("sin cobertura sigue ahí, con la ruta y los datos", async () => {
       const before = await seconds();
