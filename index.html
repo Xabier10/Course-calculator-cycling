@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Rutas" />
+    <meta name="theme-color" content="#0c3f38" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="description" content="Cuánto tardarías en completar una ruta en bici, a partir de su GPX y tu potencia." />
+    <title>Calculadora de rutas</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
+    <link rel="icon" href="icon-192.png" type="image/png" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img class="logo" src="icon-192.png" alt="" width="44" height="44" />
+        <div>
+          <p class="eyebrow">Ciclismo</p>
+          <h1>Calculadora de rutas</h1>
+        </div>
+      </div>
+    </header>
+
+    <div class="banner" id="update-banner" role="status" hidden>
+      <span>Hay una versión nueva de la app.</span>
+      <button type="button" id="update-reload">Recargar</button>
+    </div>
+
+    <main>
+      <section class="card" id="empty">
+        <h2>Abre una ruta de Strava</h2>
+        <ol>
+          <li>Entra en <strong>strava.com</strong> desde el navegador y abre la ruta.</li>
+          <li>Pulsa <strong>Exportar GPX</strong> y guarda el archivo.</li>
+          <li>Ábrelo aquí.</li>
+        </ol>
+      </section>
+
+      <section class="card" id="route" hidden>
+        <h2 id="route-name"></h2>
+        <p class="muted" id="route-line"></p>
+        <ul class="legend" id="legend"><li><i class="key"></i>Puerto</li><li><i class="key start"></i>Salida</li><li><i class="key finish"></i>Llegada</li></ul>
+        <svg id="plan" role="img" aria-label="Trazado de la ruta visto desde arriba, con el norte arriba"></svg>
+        <div class="chart" id="chart">
+          <svg id="profile" role="img" aria-label="Perfil de altitud"></svg>
+          <div class="tip" id="tip" hidden></div>
+        </div>
+      </section>
+
+      <!-- Sin «accept»: iOS deja en gris los .gpx si se filtra por extensión. -->
+      <input type="file" id="file" class="visually-hidden" tabindex="-1" aria-label="Archivo GPX" />
+      <button type="button" class="primary" id="open">Abrir archivo GPX</button>
+      <p class="error" id="file-error" role="alert" hidden></p>
+
+      <p class="error" id="error" role="alert" hidden></p>
+
+      <section class="card result" id="result" aria-live="polite" hidden>
+        <div>
+          <p class="hero-label">Tiempo estimado</p>
+          <p class="hero-value" id="time"></p>
+        </div>
+        <p class="side"><strong id="avg"></strong><br /><span id="wkg"></span></p>
+      </section>
+
+      <form class="card" id="form" novalidate>
+        <h2>Ajusta los parámetros</h2>
+        <div class="fields" id="fields"></div>
+        <details>
+          <summary>Más ajustes</summary>
+          <div class="fields" id="more"></div>
+        </details>
+      </form>
+
+      <section class="card" id="climbs" hidden>
+        <h2>Puertos</h2>
+        <ol class="climbs" id="climb-list"></ol>
+      </section>
+
+      <p class="muted foot">
+        Potencia constante, sin viento, sin paradas y sin ir a rueda. La ruta y tus datos no salen de este dispositivo.
+      </p>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
