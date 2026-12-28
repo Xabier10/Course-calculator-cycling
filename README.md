@@ -21,7 +21,7 @@ Para instalarla en el iPhone: Safari → Compartir → **Añadir a pantalla de i
 
 ## Cómo calcula
 
-- **Fuerzas.** `physics.js` es el módulo de la [calculadora de ciclismo](https://github.com/Xabier10/calculadora-ciclismo), sin cambios: rodadura, gravedad, aire y densidad según la altitud.
+- **Fuerzas.** `physics.js` es el módulo de la [calculadora de ciclismo](https://github.com/Xabier10/calculadora-ciclismo), con las mismas fórmulas y otra lista de cubiertas: rodadura, gravedad, aire y densidad según la altitud.
 - **Perfil.** La ruta se divide en pasos de 20 m y la altitud se suaviza (±60 m, dos pasadas) para que el ruido del GPS no invente rampas. El desnivel ignora oscilaciones de menos de 3 m, así que puede no coincidir con el de Strava.
 - **Tiempo.** Se simula la ruta cada 0,5 s con inercia: `m · dv/dt = P_rueda / v − fuerzas`. Así un repecho se empieza con la velocidad que traes. En llano y en puertos largos da lo mismo que la calculadora (hay tests).
 - **Bajadas.** La velocidad se limita a «Máxima bajando» (60 km/h de entrada).

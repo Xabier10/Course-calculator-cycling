@@ -297,12 +297,9 @@ describe("entradas", () => {
     assert.equal(formatDuration(3241.64), "0:54:02");
   });
 
-  it("los presets de Crr son los de la hoja", () => {
+  it("las tres cubiertas, y la de entrenar es la que más rueda en contra", () => {
     const byId = Object.fromEntries(CRR_PRESETS.map((preset) => [preset.id, preset.crr]));
-    assert.equal(byId["ordu-dk"], 0.00561);
-    assert.equal(byId["ordu-eus"], 0.0057);
-    assert.equal(byId.gp5000, 0.00363);
-    assert.equal(byId["gp5000-tt"], 0.00252);
+    assert.deepEqual(byId, { training: 0.0057, gp5000: 0.00363, "gp5000-tt": 0.00252 });
   });
 
   it("mensajes claros en vez de NaN", () => {

@@ -89,11 +89,28 @@ const server = http.createServer((req, res) => {
       const faster = await seconds();
       assert.ok(faster < before);
       await page.click('[data-tab="crr"]');
-      await page.selectOption("#tyre", "ordu-dk");
-      assert.equal(await page.inputValue("#crr"), "0,00561");
+      const tyres = () => page.locator("#tyre option").allTextContents();
+      assert.deepEqual(await tyres(), ["Ruedas de entrenar", "GP5000", "GP5000TT"]);
+      await page.selectOption("#tyre", "training");
+      assert.equal(await page.inputValue("#crr"), "0,0057");
+      await shot("cubierta");
       assert.ok((await seconds()) > faster);
       await page.fill("#crr", "0,004");
       assert.equal(await page.inputValue("#tyre"), "manual");
+      await page.selectOption("#tyre", "gp5000-tt");
+      assert.equal(await page.inputValue("#crr"), "0,00252");
+      assert.equal((await tyres()).length, 3);
+      // Lo guardado con una cubierta retirada pasa a la de entrenar.
+      await page.waitForTimeout(300);
+      await page.evaluate(() => {
+        const data = JSON.parse(localStorage["calculadora-rutas"]);
+        Object.assign(data.values, { tyre: "ordu-dk", crr: "0,00561" });
+        localStorage["calculadora-rutas"] = JSON.stringify(data);
+      });
+      await page.reload();
+      await page.waitForSelector("#time:visible");
+      assert.equal(await page.inputValue("#tyre"), "training");
+      assert.equal(await page.inputValue("#crr"), "0,0057");
     });
     await step("el deslizador y la casilla van juntos; dice cuánto ahorras", async () => {
       const before = await seconds();

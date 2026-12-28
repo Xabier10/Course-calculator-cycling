@@ -64,6 +64,8 @@ function load() {
     for (const { id } of FIELDS) {
       if (typeof saved?.values?.[id] === "string") values[id] = saved.values[id].slice(0, 20);
     }
+    // Quien tenía una de las cubiertas retiradas pasa a la de entrenar, que las sustituye.
+    if (values.tyre.startsWith("ordu-")) values.crr = comma(CRR_PRESETS[0].crr);
     if (saved?.mode === "ride") mode = "ride";
     routes.plan = restore(saved?.route);
     const ride = restore(saved?.ride);
@@ -113,7 +115,7 @@ function buildFields() {
     box.dataset.for = field.id;
     const control =
       field.id === "tyre"
-        ? `<select id="tyre">${CRR_PRESETS.map((p) => `<option value="${p.id}">${p.label}</option>`).join("")}<option value="manual">Otra</option></select>`
+        ? `<select id="tyre">${CRR_PRESETS.map((p) => `<option value="${p.id}">${p.label}</option>`).join("")}</select>`
         : `<input id="${field.id}" inputmode="decimal" enterkeyhint="done" autocomplete="off" />${field.unit ? `<span class="unit">${field.unit}</span>` : ""}`;
     const [min, max, step] = field.range ?? [];
     const slider = field.range
@@ -133,7 +135,7 @@ function buildFields() {
       fill(range);
     });
   }
-  if (!$("tyre").value) $("tyre").value = values.tyre = "manual";
+  showTyre();
   selectTab(selected);
 }
 
@@ -156,16 +158,21 @@ function syncRange(id) {
   fill(range);
 }
 
+/** La cubierta sale del Crr. «A mano» solo está en la lista mientras el Crr no es el de ninguna. */
+function showTyre() {
+  const preset = CRR_PRESETS.find((p) => p.crr === parseDecimal(values.crr));
+  $("tyre").querySelector('[value="manual"]')?.remove();
+  if (!preset) $("tyre").add(new Option("A mano", "manual"));
+  $("tyre").value = values.tyre = preset?.id ?? "manual";
+}
+
 function onInput(id, value) {
   values[id] = value;
   if (id === "tyre") {
     const preset = CRR_PRESETS.find((p) => p.id === value);
     if (preset) $("crr").value = values.crr = comma(preset.crr);
   }
-  if (id === "crr") {
-    const preset = CRR_PRESETS.find((p) => p.crr === parseDecimal(value));
-    $("tyre").value = values.tyre = preset?.id ?? "manual";
-  }
+  if (id === "tyre" || id === "crr") showTyre();
   syncRange(id);
   syncRange("crr");
   // Al arrastrar llegan muchos cambios seguidos: se calcula una vez por fotograma.

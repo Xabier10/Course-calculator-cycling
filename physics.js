@@ -31,10 +31,9 @@ const P0 = 101325;
 const MAX_SOLVER_KMH = 400;
 
 export const CRR_PRESETS = [
-  { id: "ordu-dk", label: "Ordu DK", crr: 0.00561 },
-  { id: "ordu-eus", label: "Ordu EUS", crr: 0.0057 },
+  { id: "training", label: "Ruedas de entrenar", crr: 0.0057 },
   { id: "gp5000", label: "GP5000", crr: 0.00363 },
-  { id: "gp5000-tt", label: "GP5000 TT", crr: 0.00252 },
+  { id: "gp5000-tt", label: "GP5000TT", crr: 0.00252 },
 ];
 
 export function standardAtmosphere(altitudeM) {
