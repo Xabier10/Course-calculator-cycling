@@ -121,6 +121,8 @@ const server = http.createServer((req, res) => {
     });
     await step("recorrer la ruta, girarla y verla desde arriba", async () => {
       await page.locator("#pos").fill("900");
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.waitForSelector("#mini", { state: "hidden" });
       assert.match(await page.textContent("#here"), /^km 18,0, \d+ km\/h, \d:\d\d:\d\d$/);
       const tag = () => page.locator("#tags button").first().boundingBox();
       const before = await tag();
@@ -179,6 +181,15 @@ const server = http.createServer((req, res) => {
       const light = await total();
       assert.match(await page.textContent("#time"), /^\d+ W$/);
       assert.match(await page.textContent("#measured"), /150 W/);
+      // La potencia constante que anuncia da, en la otra pestaña, el mismo tiempo.
+      const constant = /(\d+) W/.exec(await page.textContent("#constant"))[1];
+      const rideTime = /(\d+):(\d+):(\d+)$/.exec(await page.textContent("#route-line")).slice(1).reduce((a, b) => a * 60 + Number(b), 0);
+      await page.click('[data-mode="plan"]');
+      const planPower = await page.inputValue("#powerW");
+      await page.fill("#powerW", constant);
+      assert.ok(Math.abs((await seconds()) - rideTime) < 60, "las dos pestañas no coinciden");
+      await page.fill("#powerW", planPower);
+      await page.click('[data-mode="ride"]');
       assert.ok(!(await page.isVisible('[data-tab="powerW"]')) && !(await page.isVisible("#powerW")));
       assert.match(await page.textContent("#route-line"), /2:5[45]:\d\d$/, "la parada no cuenta");
       assert.match(await page.locator("#climb-list strong").first().textContent(), /^\d+ W$/);

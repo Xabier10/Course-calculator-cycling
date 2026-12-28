@@ -27,7 +27,9 @@ Para instalarla en el iPhone: Safari → Compartir → **Añadir a pantalla de i
 - **Bajadas.** La velocidad se limita a «Máxima bajando» (60 km/h de entrada).
 - **Puertos.** Subidas de al menos 80 m de desnivel y 3 % de media; un descanso corto no las parte.
 
-- **Potencia de un entreno.** Lo mismo al revés: con la velocidad real se suma, en bloques de 200 m, la energía de rodadura, subida, aire y cambios de velocidad. Los bloques negativos (frenar, dejarse caer) cuentan como 0 W y su tiempo entra en la media; las paradas se descartan. Con entrenamientos simulados de potencia conocida el error es del 1-2 %, y del 5 % con un GPS malo. En la práctica pesan más el viento, ir a rueda y el CdA, sobre todo en llano.
+- **Potencia de un entreno.** Lo mismo al revés: con la velocidad real se suma, en bloques de 60 m, la energía de rodadura, subida, aire y cambios de velocidad. Los bloques negativos (frenar, dejarse caer) cuentan como 0 W y su tiempo entra en la media; las paradas se descartan. Comparado con el potenciómetro en 11 salidas reales, el error medio es del 7 %. Un GPS muy ruidoso la infla.
+- **Potencia constante equivalente.** La que da ese mismo tiempo en «Planear ruta». En montaña es más alta que la media real, porque supone pedalear también en las bajadas.
+- **Peso.** Cuenta todo lo que se mueve: ciclista, bici, ropa, casco y bidones. En los puertos es lo que más pesa en el resultado.
 
 No cuenta viento, paradas, tráfico, curvas ni ir a rueda, y supone la misma potencia durante toda la ruta.
 

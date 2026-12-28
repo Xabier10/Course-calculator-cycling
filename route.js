@@ -20,6 +20,7 @@ const MAX_KM = 1000;
 const GAIN_THRESHOLD_M = 3;
 const MAX_GRADE = 30;
 const DT = 0.5;
+const MAX_POWER_W = 2000;
 
 const fail = (error) => ({ ok: false, error });
 
@@ -229,10 +230,39 @@ export function findClimbs(route) {
  * también al arrancar parado. En las bajadas, al llegar a maxKmh se frena.
  */
 export function simulateRoute(route, rider) {
-  const { powerW, maxKmh } = rider;
-  if (!Number.isFinite(powerW) || powerW < 30 || powerW > 2000) {
+  const { powerW } = rider;
+  if (!Number.isFinite(powerW) || powerW < 30 || powerW > MAX_POWER_W) {
     return fail("La potencia tiene que estar entre 30 y 2000 W.");
   }
+  const run = advance(route, rider, DT);
+  if (!run.ok) return run;
+  const { time, speed, brakingS } = run;
+  const t = time.at(-1);
+
+  const climbs = findClimbs(route).map((climb) => {
+    const timeSeconds = time[climb.end] - time[climb.start];
+    return {
+      ...climb,
+      timeSeconds,
+      vKmh: (climb.lengthM / timeSeconds) * 3.6,
+      vam: climb.gainM / (timeSeconds / 3600),
+    };
+  });
+  return {
+    ok: true,
+    timeSeconds: t,
+    vKmh: (route.distanceM / t) * 3.6,
+    wkg: powerW / rider.riderMassKg,
+    brakingS,
+    time,
+    speed,
+    climbs,
+  };
+}
+
+/** El bucle de simulateRoute: tiempo y velocidad en cada punto del perfil. */
+function advance(route, rider, dt) {
+  const { powerW, maxKmh } = rider;
   if (!Number.isFinite(maxKmh) || maxKmh < 20 || maxKmh > 120) {
     return fail("La velocidad máxima tiene que estar entre 20 y 120 km/h.");
   }
@@ -257,50 +287,31 @@ export function simulateRoute(route, rider) {
         ...rider, gradePercent, rho, windHeadKmh: 0, vKmh: Math.max(v, 0.01) * 3.6,
       });
       if (!forces.ok) return forces;
-      const b = v - (DT * (forces.Froll + forces.Fgrav + forces.Faero)) / mass;
-      let next = (b + Math.sqrt(b * b + (4 * DT * wheelW) / mass)) / 2;
+      const b = v - (dt * (forces.Froll + forces.Fgrav + forces.Faero)) / mass;
+      let next = (b + Math.sqrt(b * b + (4 * dt * wheelW) / mass)) / 2;
       const braking = next > vMax;
       if (braking) next = vMax;
-      const advance = ((v + next) / 2) * DT;
+      const moved = ((v + next) / 2) * dt;
       // El último paso del tramo se recorta para acabar justo en su límite.
-      const part = Math.min(1, (end - x) / advance);
-      x = part < 1 ? end : x + advance;
-      t += DT * part;
-      if (braking) brakingS += DT * part;
+      const part = Math.min(1, (end - x) / moved);
+      x = part < 1 ? end : x + moved;
+      t += dt * part;
+      if (braking) brakingS += dt * part;
       v += (next - v) * part;
       if (part === 1 && end - x < 1e-6) x = end;
     }
     time.push(t);
     speed.push(v * 3.6);
   }
-
-  const climbs = findClimbs(route).map((climb) => {
-    const timeSeconds = time[climb.end] - time[climb.start];
-    return {
-      ...climb,
-      timeSeconds,
-      vKmh: (climb.lengthM / timeSeconds) * 3.6,
-      vam: climb.gainM / (timeSeconds / 3600),
-    };
-  });
-  return {
-    ok: true,
-    timeSeconds: t,
-    vKmh: (route.distanceM / t) * 3.6,
-    wkg: powerW / rider.riderMassKg,
-    brakingS,
-    time,
-    speed,
-    climbs,
-  };
+  return { ok: true, time, speed, brakingS };
 }
 
 /* Entrenamientos */
 const STOP_MS = 0.7; // por debajo de 2,5 km/h se considera parado
 const STOP_WINDOW_S = 10;
-const BLOCK_M = 200;
+const BLOCK_M = 60;
 const MAX_RIDE_MS = 33; // 119 km/h: lo que pase de ahí es un salto del GPS
-const SPEED_HALF = 2; // velocidad medida sobre ±40 m
+const SPEED_HALF = 1; // velocidad medida sobre ±20 m
 
 /**
  * Como buildRoute, pero con `time[i]`: segundos en movimiento al pasar por el
@@ -351,13 +362,43 @@ export function buildRide({ name, points }) {
   return ride;
 }
 
+/** Potencia constante que recorre la ruta en `seconds` (secante acotada), o null si no hay ninguna. */
+function powerForTime(route, rider, seconds, guess) {
+  // Con pasos de 1 s el tiempo cambia menos de 1 s en 8 horas, y cuesta la mitad.
+  const excess = (powerW) => advance(route, { ...rider, powerW }, 1).time.at(-1) / seconds - 1;
+  let [low, high] = [1, MAX_POWER_W];
+  let a = Math.min(1000, Math.max(20, guess));
+  let fa = excess(a);
+  let b = a * 1.1;
+  for (let i = 0; i < 30; i++) {
+    const fb = excess(b);
+    if (Math.abs(fb) < 1e-5) return b;
+    if (fb > 0) low = Math.max(low, b);
+    else high = Math.min(high, b);
+    if (high - low < 0.01) break;
+    let next = b - (fb * (b - a)) / (fb - fa);
+    if (!(next > low && next < high)) next = Math.sqrt(low * high);
+    [a, fa, b] = [b, fb, next];
+  }
+  return high === MAX_POWER_W ? null : (low + high) / 2;
+}
+
 /**
  * La simulación al revés: de la velocidad real salen los vatios. En cada
- * bloque de unos 200 m se suma la energía gastada en rodadura, subida, aire y
+ * bloque de unos 60 m se suma la energía gastada en rodadura, subida, aire y
  * cambio de velocidad. Si sale negativa es que se frenó o se dejó caer la
  * bici: esos bloques cuentan como 0 W, pero su tiempo entra en la media.
+ *
+ * Los bloques son cortos a propósito: con 200 m, un frenazo y su relanzamiento
+ * caían en el mismo bloque, se anulaban y faltaban vatios.
+ *
+ * `constantW` es la potencia constante que da ese mismo tiempo en
+ * simulateRoute. No es la media: en montaña sale más alta, porque supone
+ * pedalear también en las bajadas.
  */
 export function estimatePower(ride, rider) {
+  const check = simulateRoute({ ele: [0, 0], stepM: 1, distanceM: 1 }, { ...rider, powerW: 100 });
+  if (!check.ok) return check; // datos fuera de rango: el mismo aviso que al planear
   const { ele, stepM, time } = ride;
   const last = ele.length - 1;
   const mass = rider.riderMassKg + rider.bikeMassKg;
@@ -405,6 +446,7 @@ export function estimatePower(ride, rider) {
   return {
     ok: true,
     powerW,
+    constantW: powerForTime(ride, rider, time[last], powerW),
     wkg: powerW / rider.riderMassKg,
     timeSeconds: time[last],
     vKmh: (ride.distanceM / time[last]) * 3.6,

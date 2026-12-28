@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { powerFromSpeed, standardAtmosphere } from "../physics.js";
-import { buildRide, estimatePower, parseGpx } from "../route.js";
+import { buildRide, estimatePower, parseGpx, routeFromProfile, simulateRoute } from "../route.js";
 
-const rider = { riderMassKg: 75, bikeMassKg: 9, cda: 0.32, crr: 0.004, etaPercent: 3 };
+const rider = { maxKmh: 60, riderMassKg: 75, bikeMassKg: 9, cda: 0.32, crr: 0.004, etaPercent: 3 };
 const START = Date.UTC(2024, 0, 1) / 1000;
 
 /** Azar repetible, con distribución normal. */
@@ -65,6 +65,28 @@ const solve = (made) => {
 const near = (value, target, tolerance, what) =>
   assert.ok(Math.abs(value - target) <= tolerance, `${what}: ${value.toFixed(1)}, se esperaba ${target.toFixed(1)}`);
 
+test("la potencia constante coincide con la de «Planear ruta»", () => {
+  const ele = [100];
+  for (const [m, grade] of [[8000, 0.5], [6000, 6], [6000, -7], [5000, -1], [4000, 9], [4000, -9]]) {
+    for (let i = 0; i < m / 20; i++) ele.push(ele.at(-1) + 0.2 * grade + Math.sin(i / 9) * 0.3);
+  }
+  const route = routeFromProfile("x", 20, ele);
+  for (const powerW of [70, 145, 320]) {
+    for (const change of [{}, { riderMassKg: 95 }, { cda: 0.24 }]) {
+      const who = { ...rider, ...change };
+      const { time } = simulateRoute(route, { ...who, powerW });
+      near(estimatePower({ ...route, time }, who).constantW, powerW, powerW * 0.003, "potencia");
+    }
+  }
+});
+
+test("un tiempo imposible no da potencia constante, y una velocidad máxima imposible avisa", () => {
+  const route = routeFromProfile("x", 20, Array.from({ length: 501 }, (_, i) => i * 2));
+  const time = route.ele.map((_, i) => i);
+  assert.equal(estimatePower({ ...route, time }, rider).constantW, null);
+  assert.match(estimatePower({ ...route, time }, { ...rider, maxKmh: 0 }).error, /velocidad máxima/);
+});
+
 test("recupera la potencia media y la del puerto", () => {
   const made = training();
   const r = solve(made);
@@ -92,6 +114,25 @@ for (const recording of [false, true]) {
     }
   });
 }
+
+test("cuenta los relanzamientos después de cada frenazo", () => {
+  // Llano a 220 W, frenando hasta 12 km/h cada 700 m, como en una carretera con cruces.
+  const points = [];
+  let [x, v, joules, next] = [0, 5, 0, 700];
+  let braking = false;
+  for (let k = 0; k <= 30000; k++) {
+    if (k % 10 === 0) points.push({ lat: x / 111195, lon: 0, ele: 50, time: START + k / 10 });
+    if (x > next) [braking, next] = [true, next + 700];
+    const w = braking ? 0 : 220;
+    const f = powerFromSpeed({ ...rider, gradePercent: 0, rho: standardAtmosphere(50).rho, windHeadKmh: 0, vKmh: v * 3.6 });
+    v += (0.1 * ((w * 0.97) / v - f.Froll - f.Faero)) / 84 - (braking ? 0.15 : 0);
+    if (v < 12 / 3.6) braking = false;
+    x += v * 0.1;
+    joules += w * 0.1;
+  }
+  const r = solve({ points });
+  near(r.powerW, joules / 3000, (joules / 3000) * 0.12, "media");
+});
 
 test("dar la vuelta en seco no se toma por una parada", () => {
   const points = [];

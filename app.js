@@ -19,7 +19,7 @@ const FIELDS = [
   { id: "cda", tab: "CdA", label: "Aerodinámica (CdA)", unit: "m²", value: "0,32", range: [0.18, 0.6, 0.005], better: -0.01, tip: "0,01 m² menos" },
   { id: "crr", tab: "Crr", label: "Rodadura (Crr)", unit: "", value: "0,00363", range: [0.002, 0.012, 0.0001], better: -0.0005, tip: "0,0005 menos" },
   { id: "tyre", label: "Cubierta", value: "gp5000" },
-  { id: "bikeMassKg", label: "Peso de la bici", unit: "kg", value: "9", range: [5, 25, 0.1] },
+  { id: "bikeMassKg", label: "Bici, ropa y bidones", unit: "kg", value: "9", range: [5, 25, 0.1] },
   { id: "maxKmh", label: "Máxima bajando", unit: "km/h", value: "60", range: [30, 100, 1] },
   { id: "etaPercent", label: "Pérdida de transmisión", unit: "%", value: "3", range: [0, 8, 0.5] },
 ];
@@ -39,10 +39,10 @@ const MODES = {
     intro: "Los vatios que moviste, según tu peso y tu velocidad.",
     open: "Abrir entrenamiento GPX",
     other: "Abrir otro entrenamiento",
-    foot: "Estimación sin viento ni ir a rueda: es más fiable en los puertos que en llano, donde manda el CdA. Las paradas no cuentan; los ratos sin pedalear, sí, como 0 W. El entrenamiento y tus datos no salen de este dispositivo.",
+    foot: "Estimación sin viento ni ir a rueda: es más fiable en los puertos que en llano, donde manda el CdA. Suma lo que pesan la ropa y los bidones en «Más ajustes». Las paradas no cuentan; los ratos sin pedalear, sí, como 0 W. El entrenamiento y tus datos no salen de este dispositivo.",
   },
 };
-const PLAN_ONLY = ["powerW", "maxKmh"];
+const PLAN_ONLY = ["powerW"];
 const routes = { plan: null, ride: null };
 let mode = "plan";
 const camera = { turn: 0, top: 0 };
@@ -206,7 +206,7 @@ function calculate() {
   $("error").hidden = !error;
   $("error").textContent = error ?? "";
   $("time").hidden = !result;
-  for (const id of ["ride-line", "measured"]) $(id).hidden = !result || mode !== "ride";
+  for (const id of ["ride-line", "measured", "constant"]) $(id).hidden = !result || mode !== "ride";
   $("climbs").hidden = !result?.climbs.length;
   if (result) {
     const ride = mode === "ride";
@@ -217,6 +217,8 @@ function calculate() {
     $("route-line").textContent = `${num(route.distanceM / 1000, 1)} km, ${num(route.gain)} m de subida, ${ride ? time : kmh}`;
     $("ride-line").textContent = ride ? `${num(result.wkg, 2)} W/kg de media, a ${kmh}` : "";
     $("measured").textContent = ride && route.measuredW ? `Tu potenciómetro marcó ${watts(route.measuredW)} de media.` : "";
+    $("constant").textContent =
+      ride && result.constantW ? `En «Planear ruta», este tiempo sale con ${watts(result.constantW)} constantes.` : "";
     drawClimbList();
   }
   showPosition();

@@ -121,7 +121,8 @@ p { margin: 0; }
 .modes button { min-height: 44px; padding: 0 6px; border: 0; border-radius: 12px; background: transparent; font-weight: 500; }
 .modes button[aria-pressed="true"] { background: var(--on); color: var(--on-ink); font-weight: 600; }
 .measured { font-weight: 500; }
-.measured:empty { display: none; }
+.measured p:empty { display: none; }
+body:not(.is-ride) .measured, body:not(.has-route) .measured { display: none; }
 #empty ol { margin: 10px 0 0; padding-left: 22px; }
 #empty li + li { margin-top: 6px; }
 .primary { min-height: 52px; border: 0; border-radius: 16px; background: var(--on); color: var(--on-ink); font-size: 17px; font-weight: 600; }
