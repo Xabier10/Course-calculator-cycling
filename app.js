@@ -552,8 +552,9 @@ sizes.observe($("sign-chart"));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
 
 // Al desplazar la página, el tiempo se queda arriba en una barra.
-new IntersectionObserver(([entry]) => {
-  $("mini").hidden = entry.isIntersecting || !result;
+new IntersectionObserver((entries) => {
+  // Con el móvil cargado pueden llegar varios avisos juntos: vale el último.
+  $("mini").hidden = entries.at(-1).isIntersecting || !result;
 }).observe($("time"));
 
 if ("serviceWorker" in navigator) {
