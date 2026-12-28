@@ -152,6 +152,7 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border: 4px s
 .is-ride [data-tab="powerW"], .field.off { display: none; }
 #panels { margin-top: 14px; }
 .field { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 4px 12px; }
+.field[data-for="tyre"] { grid-template-columns: 1fr 210px; }
 .field + .field { margin-top: 10px; }
 .field input[type="range"] { grid-column: 1 / -1; }
 .field label { font-weight: 500; }
