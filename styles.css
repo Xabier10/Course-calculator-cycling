@@ -117,6 +117,11 @@ p { margin: 0; }
   border-radius: 24px 24px 0 0;
   background: var(--sheet);
 }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 16px; background: var(--soft); }
+.modes button { min-height: 44px; padding: 0 6px; border: 0; border-radius: 12px; background: transparent; font-weight: 500; }
+.modes button[aria-pressed="true"] { background: var(--on); color: var(--on-ink); font-weight: 600; }
+.measured { font-weight: 500; }
+.measured:empty { display: none; }
 #empty ol { margin: 10px 0 0; padding-left: 22px; }
 #empty li + li { margin-top: 6px; }
 .primary { min-height: 52px; border: 0; border-radius: 16px; background: var(--on); color: var(--on-ink); font-size: 17px; font-weight: 600; }
@@ -142,6 +147,8 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border: 4px s
 .tabs button[aria-pressed="true"] { background: var(--on); color: var(--on-ink); }
 .tabs button.bad { background: var(--danger-bg); color: var(--danger); }
 .tabs strong { display: block; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.is-ride .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.is-ride [data-tab="powerW"], .field.off { display: none; }
 #panels { margin-top: 14px; }
 .field { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 4px 12px; }
 .field + .field { margin-top: 10px; }

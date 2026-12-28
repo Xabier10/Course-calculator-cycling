@@ -29,6 +29,7 @@
           <h1 id="route-name">Calculadora de rutas</h1>
           <p id="route-line">Cuánto tardarías en completar una ruta en bici.</p>
           <p class="time" id="time" aria-live="polite" hidden></p>
+          <p id="ride-line" hidden></p>
         </header>
         <canvas id="relief" tabindex="0" role="img" aria-label="Ruta en relieve. Gírala arrastrando o con las flechas izquierda y derecha." hidden></canvas>
         <div id="tags"></div>
@@ -41,15 +42,30 @@
       </section>
 
       <div class="sheet">
+        <div class="modes" id="modes" role="group" aria-label="Qué quieres calcular">
+          <button type="button" data-mode="plan" aria-pressed="true">Planear ruta</button>
+          <button type="button" data-mode="ride" aria-pressed="false">Analizar entreno</button>
+        </div>
         <p class="error" id="file-error" role="alert" hidden></p>
         <section id="empty">
-          <h2>Abre una ruta de Strava</h2>
-          <ol>
-            <li>Entra en <strong>strava.com</strong> desde el navegador y abre la ruta.</li>
-            <li>Pulsa <strong>Exportar GPX</strong> y guarda el archivo.</li>
-            <li>Ábrelo aquí.</li>
-          </ol>
+          <div id="empty-plan">
+            <h2>Abre una ruta de Strava</h2>
+            <ol>
+              <li>Entra en <strong>strava.com</strong> desde el navegador y abre la ruta.</li>
+              <li>Pulsa <strong>Exportar GPX</strong> y guarda el archivo.</li>
+              <li>Ábrelo aquí.</li>
+            </ol>
+          </div>
+          <div id="empty-ride" hidden>
+            <h2>Abre un entrenamiento de Strava</h2>
+            <ol>
+              <li>Entra en <strong>strava.com</strong> desde el navegador y abre una actividad tuya.</li>
+              <li>En el menú de los tres puntos, pulsa <strong>Exportar GPX</strong> y guarda el archivo.</li>
+              <li>Ábrelo aquí y pon tu peso.</li>
+            </ol>
+          </div>
         </section>
+        <p class="measured" id="measured" hidden></p>
 
         <section class="ride" id="ride" hidden>
           <label for="pos"><span>Recorrer la ruta</span><strong id="here"></strong></label>
@@ -77,9 +93,7 @@
         <!-- Sin «accept»: iOS deja en gris los .gpx si se filtra por extensión. -->
         <input type="file" id="file" class="visually-hidden" tabindex="-1" aria-label="Archivo GPX" />
         <button type="button" class="primary" id="open">Abrir archivo GPX</button>
-        <p class="foot">
-          Potencia constante, sin viento, sin paradas y sin ir a rueda. La ruta y tus datos no salen de este dispositivo.
-        </p>
+        <p class="foot" id="foot"></p>
       </div>
     </main>
 

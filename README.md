@@ -7,7 +7,9 @@ App web instalable (PWA) que estima cuánto tardarías en completar una ruta, a 
 - **Parámetros.** El tiempo cambia al moverlos y se ve cuánto ahorra una pequeña mejora.
 - **Cartel de puerto.** Al tocar un puerto, su tiempo y la pendiente kilómetro a kilómetro.
 
-Todo se calcula en el dispositivo: ni la ruta ni tus datos se envían a ningún sitio. Se guardan en el navegador la última ruta (sin coordenadas, solo su forma en metros desde la salida) y los parámetros.
+- **Analizar entreno.** Con el GPX de una actividad ya hecha, estima la potencia media total y la de cada puerto a partir del peso, el CdA y el Crr. Si el archivo trae datos de potenciómetro, muestra también su media para comparar.
+
+Todo se calcula en el dispositivo: ni la ruta ni tus datos se envían a ningún sitio. Se guardan en el navegador la última ruta y el último entrenamiento (sin coordenadas ni fechas, solo la forma en metros y los segundos desde la salida) y los parámetros.
 
 ## Usarla
 
@@ -24,6 +26,8 @@ Para instalarla en el iPhone: Safari → Compartir → **Añadir a pantalla de i
 - **Tiempo.** Se simula la ruta cada 0,5 s con inercia: `m · dv/dt = P_rueda / v − fuerzas`. Así un repecho se empieza con la velocidad que traes. En llano y en puertos largos da lo mismo que la calculadora (hay tests).
 - **Bajadas.** La velocidad se limita a «Máxima bajando» (60 km/h de entrada).
 - **Puertos.** Subidas de al menos 80 m de desnivel y 3 % de media; un descanso corto no las parte.
+
+- **Potencia de un entreno.** Lo mismo al revés: con la velocidad real se suma, en bloques de 200 m, la energía de rodadura, subida, aire y cambios de velocidad. Los bloques negativos (frenar, dejarse caer) cuentan como 0 W y su tiempo entra en la media; las paradas se descartan. Con entrenamientos simulados de potencia conocida el error es del 1-2 %, y del 5 % con un GPS malo. En la práctica pesan más el viento, ir a rueda y el CdA, sobre todo en llano.
 
 No cuenta viento, paradas, tráfico, curvas ni ir a rueda, y supone la misma potencia durante toda la ruta.
 

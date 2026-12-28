@@ -1,5 +1,5 @@
 import { CRR_PRESETS, formatDuration, parseDecimal } from "./physics.js";
-import { buildRoute, parseGpx, routeFromProfile, simulateRoute } from "./route.js";
+import { buildRide, buildRoute, estimatePower, parseGpx, routeFromProfile, simulateRoute } from "./route.js";
 import { drawRelief } from "./relief.js";
 
 const STORAGE_KEY = "calculadora-rutas";
@@ -25,6 +25,26 @@ const FIELDS = [
 ];
 const TABS = FIELDS.filter((field) => field.tab);
 const values = Object.fromEntries(FIELDS.map((field) => [field.id, field.value]));
+/** Dos modos con la misma pantalla: «plan» da el tiempo de una ruta; «ride», los vatios de un entrenamiento. */
+const MODES = {
+  plan: {
+    title: "Calculadora de rutas",
+    intro: "Cuánto tardarías en completar una ruta en bici.",
+    open: "Abrir archivo GPX",
+    other: "Abrir otra ruta",
+    foot: "Potencia constante, sin viento, sin paradas y sin ir a rueda. La ruta y tus datos no salen de este dispositivo.",
+  },
+  ride: {
+    title: "Potencia de un entreno",
+    intro: "Los vatios que moviste, según tu peso y tu velocidad.",
+    open: "Abrir entrenamiento GPX",
+    other: "Abrir otro entrenamiento",
+    foot: "Estimación sin viento ni ir a rueda: es más fiable en los puertos que en llano, donde manda el CdA. Las paradas no cuentan; los ratos sin pedalear, sí, como 0 W. El entrenamiento y tus datos no salen de este dispositivo.",
+  },
+};
+const PLAN_ONLY = ["powerW", "maxKmh"];
+const routes = { plan: null, ride: null };
+let mode = "plan";
 const camera = { turn: 0, top: 0 };
 let selected = "powerW";
 let route = null;
@@ -44,24 +64,37 @@ function load() {
     for (const { id } of FIELDS) {
       if (typeof saved?.values?.[id] === "string") values[id] = saved.values[id].slice(0, 20);
     }
-    const r = saved?.route;
-    if (r && r.stepM > 0 && Array.isArray(r.ele) && r.ele.length > 1 && r.ele.every(Number.isFinite)) {
-      const xy =
-        Array.isArray(r.xy) && r.xy.length === r.ele.length && r.xy.every((p) => p?.length === 2 && p.every(Number.isFinite))
-          ? r.xy
-          : r.ele.map((_, i) => [i * r.stepM, 0]);
-      route = routeFromProfile(String(r.name), r.stepM, r.ele, xy);
+    if (saved?.mode === "ride") mode = "ride";
+    routes.plan = restore(saved?.route);
+    const ride = restore(saved?.ride);
+    const { time, measuredW } = saved?.ride ?? {};
+    if (ride && Array.isArray(time) && time.length === ride.ele.length && time.every(Number.isFinite)) {
+      routes.ride = { ...ride, time, measuredW: Number.isFinite(measuredW) ? measuredW : null };
     }
   } catch {
     // Datos ilegibles o almacenamiento bloqueado: se empieza de cero.
   }
+  route = routes[mode];
+}
+
+function restore(r) {
+  if (r && r.stepM > 0 && Array.isArray(r.ele) && r.ele.length > 1 && r.ele.every(Number.isFinite)) {
+    const xy =
+      Array.isArray(r.xy) && r.xy.length === r.ele.length && r.xy.every((p) => p?.length === 2 && p.every(Number.isFinite))
+        ? r.xy
+        : r.ele.map((_, i) => [i * r.stepM, 0]);
+    return routeFromProfile(String(r.name), r.stepM, r.ele, xy);
+  }
+  return null;
 }
 
 function save() {
   // La planta va en metros desde la salida: las coordenadas del GPX no se guardan.
-  const kept = route && { name: route.name, stepM: route.stepM, ele: route.ele, xy: route.xy };
+  // Del entrenamiento quedan los segundos desde la salida, no la fecha ni la hora.
+  const keep = (r) =>
+    r && { name: r.name, stepM: r.stepM, ele: r.ele, xy: r.xy, time: r.time, measuredW: r.measuredW };
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ values, route: kept }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ mode, values, route: keep(routes.plan), ride: keep(routes.ride) }));
   } catch {
     // Sin espacio o en modo privado: la app funciona igual, pero no recuerda.
   }
@@ -145,11 +178,15 @@ function onInput(id, value) {
 }
 
 /* Cálculo */
+const watts = (value) => `${num(value)} W`;
+/** Lo que se destaca de cada puerto: el tiempo al planear, los vatios al analizar. */
+const climbFigure = (c) => (mode === "ride" ? watts(c.powerW) : climbTime(c.timeSeconds));
+
 function calculate() {
   rider = {};
   let error = null;
   for (const { id, label } of FIELDS) {
-    if (id === "tyre") continue;
+    if (id === "tyre" || (mode === "ride" && PLAN_ONLY.includes(id))) continue;
     rider[id] = parseDecimal(values[id]);
     const bad = rider[id] == null;
     $(id).closest(".control").classList.toggle("is-invalid", bad);
@@ -162,19 +199,24 @@ function calculate() {
   }
   result = null;
   if (route && !error) {
-    const r = simulateRoute(route, rider);
+    const r = mode === "ride" ? estimatePower(route, rider) : simulateRoute(route, rider);
     if (r.ok) result = r;
     else error = r.error;
   }
   $("error").hidden = !error;
   $("error").textContent = error ?? "";
   $("time").hidden = !result;
+  for (const id of ["ride-line", "measured"]) $(id).hidden = !result || mode !== "ride";
   $("climbs").hidden = !result?.climbs.length;
   if (result) {
+    const ride = mode === "ride";
     const time = formatDuration(result.timeSeconds);
-    $("time").textContent = $("mini-time").textContent = time;
-    $("mini-avg").textContent = `${num(result.vKmh, 1)} km/h`;
-    $("route-line").textContent = `${num(route.distanceM / 1000, 1)} km, ${num(route.gain)} m de subida, ${num(result.vKmh, 1)} km/h`;
+    const kmh = `${num(result.vKmh, 1)} km/h`;
+    $("time").textContent = $("mini-time").textContent = ride ? watts(result.powerW) : time;
+    $("mini-avg").textContent = ride ? `${num(result.wkg, 2)} W/kg` : kmh;
+    $("route-line").textContent = `${num(route.distanceM / 1000, 1)} km, ${num(route.gain)} m de subida, ${ride ? time : kmh}`;
+    $("ride-line").textContent = ride ? `${num(result.wkg, 2)} W/kg de media, a ${kmh}` : "";
+    $("measured").textContent = ride && route.measuredW ? `Tu potenciómetro marcó ${watts(route.measuredW)} de media.` : "";
     drawClimbList();
   }
   showPosition();
@@ -186,7 +228,7 @@ function calculate() {
 function compare() {
   clearTimeout(comparing);
   $("saves").textContent = "";
-  if (!result) return;
+  if (!result || mode === "ride") return;
   comparing = setTimeout(() => {
     const field = FIELDS.find((f) => f.id === selected);
     const other = simulateRoute(route, { ...rider, [selected]: rider[selected] + field.better });
@@ -229,10 +271,10 @@ function placeTags(peaks, width, minTop) {
     const c = result.climbs[i];
     const button = tags.children[i];
     button.className = small ? "dot" : "";
-    button.setAttribute("aria-label", `Puerto ${i + 1}: ${climbTime(c.timeSeconds)}, ver cartel`);
+    button.setAttribute("aria-label", `Puerto ${i + 1}: ${climbFigure(c)}, ver cartel`);
     button.innerHTML = small
       ? `<strong>${i + 1}</strong>`
-      : `<strong>${climbTime(c.timeSeconds)}</strong>${num(c.lengthM / 1000, 1)} km al ${num(c.grade, 1)} %`;
+      : `<strong>${climbFigure(c)}</strong>${num(c.lengthM / 1000, 1)} km al ${num(c.grade, 1)} %`;
     const w = button.offsetWidth;
     const h = button.offsetHeight;
     const x = Math.max(8, Math.min(width - w - 8, peak.x - w / 2));
@@ -323,7 +365,7 @@ function drawClimbList() {
   for (const [i, c] of climbs.entries()) {
     const [, text, time] = list.children[i].firstChild.children;
     text.innerHTML = `${num(c.lengthM / 1000, 1)} km al ${num(c.grade, 1)} %<small>Desde el km ${num((c.start * route.stepM) / 1000, 1)}, ${num(c.gainM)} m de subida</small>`;
-    time.textContent = climbTime(c.timeSeconds);
+    time.textContent = climbFigure(c);
   }
 }
 
@@ -333,13 +375,13 @@ function showSign(index) {
   const c = result.climbs[index];
   $("sign-title").textContent = `Puerto ${index + 1}`;
   $("sign-line").textContent = `${num(c.lengthM / 1000, 1)} km al ${num(c.grade, 1)} %, desde el km ${num((c.start * route.stepM) / 1000, 1)}`;
-  $("sign-time").textContent = climbTime(c.timeSeconds);
-  $("sign-time").classList.toggle("long", c.timeSeconds >= 3600);
+  $("sign-time").textContent = climbFigure(c);
+  $("sign-time").classList.toggle("long", mode === "ride" || c.timeSeconds >= 3600);
   $("sign-facts").innerHTML = [
-    ["Desnivel", num(c.gainM), "m"],
+    mode === "ride" ? ["Tiempo", climbTime(c.timeSeconds), ""] : ["Desnivel", num(c.gainM), "m"],
     ["Velocidad", num(c.vKmh, 1), "km/h"],
     ["VAM", num(c.vam), "m/h"],
-    ["Potencia", num(result.wkg, 2), "W/kg"],
+    ["Potencia", num(c.wkg ?? result.wkg, 2), "W/kg"],
   ]
     .map(([name, value, unit]) => `<div><dt>${name}</dt><dd>${value} <small>${unit}</small></dd></div>`)
     .join("");
@@ -391,38 +433,62 @@ function drawSign() {
 /* Ruta */
 function showRoute() {
   const has = Boolean(route);
+  const text = MODES[mode];
+  document.body.classList.toggle("is-ride", mode === "ride");
+  for (const button of $("modes").children) button.setAttribute("aria-pressed", button.dataset.mode === mode);
+  for (const id of PLAN_ONLY) document.querySelector(`.field[data-for="${id}"]`).classList.toggle("off", mode === "ride");
+  $("empty-plan").hidden = mode !== "plan";
+  $("empty-ride").hidden = mode !== "ride";
+  $("foot").textContent = text.foot;
+  if (!has) {
+    $("route-name").textContent = text.title;
+    $("route-line").textContent = text.intro;
+    $("tags").replaceChildren();
+  }
   document.body.classList.toggle("has-route", has);
   // toggleAttribute y no .hidden, que en los SVG no hace nada.
   for (const id of ["relief", "ride", "form", "view"]) $(id).toggleAttribute("hidden", !has);
   for (const id of ["empty", "hills"]) $(id).toggleAttribute("hidden", has);
-  $("open").textContent = has ? "Abrir otra ruta" : "Abrir archivo GPX";
+  $("open").textContent = has ? text.other : text.open;
   if (has) {
     $("route-name").textContent = route.name;
     $("route-line").textContent = `${num(route.distanceM / 1000, 1)} km, ${num(route.gain)} m de subida`;
     $("pos").max = route.ele.length - 1;
     $("pos").value = position = 0;
   }
+  if (mode === "ride" && selected === "powerW") selectTab("riderMassKg");
   calculate();
   drawProfile();
 }
 
+function setMode(next) {
+  mode = next;
+  route = routes[mode];
+  $("file-error").hidden = true;
+  if (mode === "plan") selectTab("powerW");
+  save();
+  showRoute();
+}
+
 async function openFile(file) {
   if (!file) return;
+  const target = mode;
   let next;
   try {
     if (file.size > MAX_FILE_BYTES) next = { ok: false, error: "El archivo es demasiado grande." };
     else {
       const parsed = parseGpx(await file.text());
-      next = parsed.ok ? buildRoute(parsed) : parsed;
+      next = !parsed.ok ? parsed : target === "ride" ? buildRide(parsed) : buildRoute(parsed);
     }
   } catch {
     next = { ok: false, error: "No se pudo leer el archivo." };
   }
+  if (target !== mode) return; // se cambió de modo mientras se leía
   $("file-error").hidden = next.ok;
   $("file-error").textContent = next.error ?? "";
   window.scrollTo({ top: 0 });
   if (!next.ok) return;
-  route = next;
+  route = routes[mode] = next;
   save();
   showRoute();
 }
@@ -435,6 +501,7 @@ $("form").addEventListener("submit", (event) => {
   event.preventDefault();
   document.activeElement?.blur();
 });
+for (const button of $("modes").children) button.addEventListener("click", () => setMode(button.dataset.mode));
 $("open").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", (event) => {
   openFile(event.target.files[0]);

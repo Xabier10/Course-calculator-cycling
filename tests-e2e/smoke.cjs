@@ -22,6 +22,17 @@ function sampleGpx() {
   return `<?xml version="1.0"?><gpx version="1.1"><trk><name>Ruta de prueba &lt;b&gt;</name><trkseg>${out}</trkseg></trk></gpx>`;
 }
 
+/** La misma ruta, hecha a 25 km/h en llano y 12 subiendo, con 10 minutos de parada. */
+function sampleRide() {
+  let t = Date.UTC(2024, 0, 1);
+  let i = 0;
+  return sampleGpx().replace(/<\/ele>/g, () => {
+    const km = i++ * 0.05;
+    t += (50 / (((km > 10 && km < 18) || (km > 38 && km < 42) ? 12 : 25) / 3.6)) * 1000 + (i === 400 ? 600e3 : 0);
+    return `</ele><time>${new Date(t).toISOString()}</time><extensions><power>150</power></extensions>`;
+  });
+}
+
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, "http://x");
   const file = path.join(ROOT, pathname === "/" ? "index.html" : pathname);
@@ -151,6 +162,46 @@ const server = http.createServer((req, res) => {
       assert.equal(await seconds(), before);
       assert.equal(await page.inputValue("#powerW"), "250");
       await context.setOffline(false);
+    });
+    await step("analizar un entreno: avisa si es una ruta, y da vatios medios y por puerto", async () => {
+      const before = await seconds();
+      await page.click('[data-mode="ride"]');
+      assert.ok(await page.isVisible("#empty-ride"));
+      assert.equal(await page.locator("#tags button").count(), 0);
+      assert.ok(!(await page.isVisible("#time")));
+      await shot("entreno-vacio");
+      await open("ruta.gpx", sampleGpx());
+      await page.waitForSelector("#file-error:visible");
+      assert.match(await page.textContent("#file-error"), /no un entrenamiento/);
+      await open("entreno.gpx", sampleRide());
+      await page.waitForSelector("#time:visible");
+      const total = async () => (await seconds(), parseInt(await page.textContent("#time"), 10));
+      const light = await total();
+      assert.match(await page.textContent("#time"), /^\d+ W$/);
+      assert.match(await page.textContent("#measured"), /150 W/);
+      assert.ok(!(await page.isVisible('[data-tab="powerW"]')) && !(await page.isVisible("#powerW")));
+      assert.match(await page.textContent("#route-line"), /2:5[45]:\d\d$/, "la parada no cuenta");
+      assert.match(await page.locator("#climb-list strong").first().textContent(), /^\d+ W$/);
+      await page.fill("#riderMassKg", "95");
+      assert.ok((await total()) > light);
+      await page.fill("#riderMassKg", "80");
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.waitForSelector("#mini", { state: "hidden" });
+      await shotView("entreno");
+      await page.locator("#tags button").first().tap();
+      await page.waitForSelector("#sign[open]");
+      assert.match(await page.textContent("#sign-time"), /^\d+ W$/);
+      await shotView("entreno-cartel");
+      const wide = await page.evaluate(() => [...document.querySelectorAll("#sign *")].some((n) => n.getBoundingClientRect().right > innerWidth + 1));
+      assert.ok(!wide, "el cartel se sale por la derecha");
+      await page.click("#sign-close");
+      await page.reload();
+      assert.equal(await total(), light);
+      await page.setViewportSize({ width: 320, height: 640 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.click('[data-mode="plan"]');
+      assert.equal(await seconds(), before);
     });
     await step("no se sale por los lados y el modo oscuro carga", async () => {
       await page.setViewportSize({ width: 320, height: 640 });
